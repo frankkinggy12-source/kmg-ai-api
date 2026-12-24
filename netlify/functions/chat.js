@@ -23,15 +23,62 @@ export default async (req) => {
 
     let geminiBody = rawBody;
 
-    // បំប្លែង "messages" ទៅជា "contents" របស់ Gemini ដោយស្វ័យប្រវត្តិ
     if (Array.isArray(rawBody.messages)) {
-      const contents = rawBody.messages.map((msg) => ({
-        role: msg.role === "assistant" || msg.role === "model" ? "model" : "user",
-        parts: Array.isArray(msg.parts)
-          ? msg.parts
-          : [{ text: typeof msg.content === "string" ? msg.content : String(msg.text || msg.content || "") }],
-      }));
-      geminiBody = { contents };
+      const contents = rawBody.messages.map((msg) => {
+        const parts = [];
+
+        if (Array.isArray(msg.parts)) {
+          parts.push(...msg.parts);
+        } else if (Array.isArray(msg.content)) {
+          for (const item of msg.content) {
+            if (typeof item === "string") {
+              parts.push({ text: item });
+            } else if (item.type === "text" && item.text) {
+              parts.push({ text: item.text });
+            } else if (item.type === "image_url" && item.image_url?.url) {
+              const match = item.image_url.url.match(/^data:(.+);base64,(.+)$/);
+              if (match) {
+                parts.push({
+                  inlineData: { mimeType: match[1], data: match[2] },
+                });
+              }
+            }
+          }
+        } else {
+          if (msg.content) parts.push({ text: String(msg.content) });
+          else if (msg.text) parts.push({ text: String(msg.text) });
+        }
+
+        // គាំទ្រករណី App ផ្ញើរូបភាពតាម field ដាច់ដោយឡែក
+        if (msg.image && typeof msg.image === "string") {
+          const match = msg.image.match(/^data:(.+);base64,(.+)$/);
+          if (match) {
+            parts.push({
+              inlineData: { mimeType: match[1], data: match[2] },
+            });
+          } else {
+            parts.push({
+              inlineData: { mimeType: "image/jpeg", data: msg.image },
+            });
+          }
+        }
+
+        if (parts.length === 0) {
+          parts.push({ text: "" });
+        }
+
+        return {
+          role: msg.role === "assistant" || msg.role === "model" ? "model" : "user",
+          parts,
+        };
+      });
+
+      geminiBody = {
+        contents,
+        generationConfig: {
+          maxOutputTokens: 2048,
+        },
+      };
     }
 
     const response = await fetch(
@@ -49,7 +96,6 @@ export default async (req) => {
       return new Response(JSON.stringify(data), { status: response.status, headers });
     }
 
-    // ទាញយកអត្ថបទចម្លើយពី Gemini ហើយដាក់ចូលក្នុង field "reply"
     const replyText =
       data?.candidates?.[0]?.content?.parts?.[0]?.text ||
       "Sorry, I could not generate a response.";
