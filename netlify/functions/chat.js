@@ -35,7 +35,7 @@ export default async (req) => {
     }
 
     const response = await fetch(
-     `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -43,8 +43,24 @@ export default async (req) => {
       }
     );
 
-    const data = await response.text();
-    return new Response(data, { status: response.status, headers });
+    const data = await response.json();
+
+    if (!response.ok) {
+      return new Response(JSON.stringify(data), { status: response.status, headers });
+    }
+
+    // ទាញយកអត្ថបទចម្លើយពី Gemini ហើយដាក់ចូលក្នុង field "reply"
+    const replyText =
+      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+      "Sorry, I could not generate a response.";
+
+    return new Response(
+      JSON.stringify({
+        reply: replyText,
+        ...data,
+      }),
+      { status: 200, headers }
+    );
   } catch (err) {
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
