@@ -19,14 +19,27 @@ export default async (req) => {
 
   try {
     const apiKey = process.env.GEMINI_API_KEY;
-    const body = await req.text();
+    const rawBody = await req.json();
+
+    let geminiBody = rawBody;
+
+    // បំប្លែង "messages" ទៅជា "contents" របស់ Gemini ដោយស្វ័យប្រវត្តិ
+    if (Array.isArray(rawBody.messages)) {
+      const contents = rawBody.messages.map((msg) => ({
+        role: msg.role === "assistant" || msg.role === "model" ? "model" : "user",
+        parts: Array.isArray(msg.parts)
+          ? msg.parts
+          : [{ text: typeof msg.content === "string" ? msg.content : String(msg.text || msg.content || "") }],
+      }));
+      geminiBody = { contents };
+    }
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body,
+        body: JSON.stringify(geminiBody),
       }
     );
 
