@@ -21,26 +21,31 @@ export default async (req) => {
     const apiKey = process.env.GEMINI_API_KEY;
     const rawBody = await req.json();
 
-    // 1. ទាញយកសារចុងក្រោយពីគ្រប់ទម្រង់ (messages, contents, message, prompt, text)
-    const lastMessages = rawBody.messages?.[rawBody.messages.length - 1]?.content;
-    const lastContents = rawBody.contents?.[rawBody.contents.length - 1]?.parts?.[0]?.text;
+    // 1. Grab ONLY the last user message (never an assistant/model reply)
     let userMessage = "";
 
-    if (typeof lastMessages === "string") {
-      userMessage = lastMessages;
-    } else if (Array.isArray(lastMessages)) {
-      userMessage = lastMessages
-        .map((i) => (typeof i === "string" ? i : i.text || ""))
-        .join(" ");
-    } else if (typeof lastContents === "string") {
-      userMessage = lastContents;
+    if (Array.isArray(rawBody.messages)) {
+      const lastUserMsg = [...rawBody.messages].reverse().find((m) => m.role === "user");
+      const content = lastUserMsg?.content;
+      if (typeof content === "string") {
+        userMessage = content;
+      } else if (Array.isArray(content)) {
+        userMessage = content
+          .map((i) => (typeof i === "string" ? i : i.text || ""))
+          .join(" ");
+      }
+    } else if (Array.isArray(rawBody.contents)) {
+      const lastUserContent = [...rawBody.contents]
+        .reverse()
+        .find((c) => c.role === "user" || !c.role);
+      userMessage = lastUserContent?.parts?.[0]?.text || "";
     } else {
       userMessage = String(rawBody.message || rawBody.prompt || rawBody.text || "");
     }
 
     const lowerMsg = userMessage.trim().toLowerCase();
 
-    // 2. ពិនិត្យមើលថាតើអ្នកប្រើចង់បង្កើតរូបភាពឬទេ (ខ្មែរ អង់គ្លេស)
+    // 2. Detect image generation requests
     const isImageRequest =
       lowerMsg.startsWith("/image") ||
       lowerMsg.startsWith("/imagine") ||
@@ -60,21 +65,31 @@ export default async (req) => {
         prompt = "A beautiful futuristic fantasy landscape";
       }
 
-      // ហៅ Pollinations AI Flux model (ឥតគិតថ្លៃ)
+      // Limit prompt length to prevent broken URLs
+      if (prompt.length > 300) {
+        prompt = prompt.slice(0, 300).trim();
+      }
+
+      const isKhmer = /[\u1780-\u17FF]/.test(userMessage);
       const seed = Math.floor(Math.random() * 1000000);
       const imageUrl = `https://image.pollinations.ai/p/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${seed}&nologo=true&enhance=true`;
 
+      const heading = isKhmer
+        ? "នេះជារូបភាពដែលបានបង្កើតតាមការចង់បានរបស់អ្នក៖"
+        : "Here is your generated image:";
+
       return new Response(
         JSON.stringify({
-          reply: `នេះជារូបភាពដែលបានបង្កើតតាមការចង់បានរបស់អ្នក៖\n\n![${prompt}](${imageUrl})\n\n*(Prompt: "${prompt}")*`,
+          reply: `${heading}\n\n![${prompt}](${imageUrl})\n\n*(Prompt: "${prompt}")*`,
           generated_image: imageUrl,
+          prompt_only: prompt,
           type: "image",
         }),
         { status: 200, headers }
       );
     }
 
-    // 3. សម្រាប់សំណួរ Chat ធម្មតា (Gemini)
+    // 3. Normal Chat (Gemini)
     let geminiBody = rawBody;
 
     if (Array.isArray(rawBody.messages)) {
@@ -92,9 +107,7 @@ export default async (req) => {
             } else if (item.type === "image_url" && item.image_url?.url) {
               const match = item.image_url.url.match(/^data:(.+);base64,(.+)$/);
               if (match) {
-                parts.push({
-                  inlineData: { mimeType: match[1], data: match[2] },
-                });
+                parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
               }
             }
           }
@@ -112,9 +125,7 @@ export default async (req) => {
           }
         }
 
-        if (parts.length === 0) {
-          parts.push({ text: "" });
-        }
+        if (parts.length === 0) parts.push({ text: "" });
 
         return {
           role: msg.role === "assistant" || msg.role === "model" ? "model" : "user",
@@ -148,10 +159,7 @@ export default async (req) => {
       "Sorry, I could not generate a response.";
 
     return new Response(
-      JSON.stringify({
-        reply: replyText,
-        ...data,
-      }),
+      JSON.stringify({ reply: replyText, ...data }),
       { status: 200, headers }
     );
   } catch (err) {
