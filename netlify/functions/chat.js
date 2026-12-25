@@ -21,29 +21,46 @@ export default async (req) => {
     const apiKey = process.env.GEMINI_API_KEY;
     const rawBody = await req.json();
 
-    const userMessage = rawBody.messages?.[rawBody.messages.length - 1]?.content || "";
-    const lowerMsg = String(userMessage).toLowerCase();
+    // 1. ទាញយកសារចុងក្រោយពីគ្រប់ទម្រង់ (messages, contents, message, prompt, text)
+    const lastMessages = rawBody.messages?.[rawBody.messages.length - 1]?.content;
+    const lastContents = rawBody.contents?.[rawBody.contents.length - 1]?.parts?.[0]?.text;
+    let userMessage = "";
 
-    // ពិនិត្យមើលថាតើអ្នកប្រើចង់បង្កើតរូបភាពឬទេ (ភាសាខ្មែរ អង់គ្លេស ចិន)
-   const isImageRequest =
-  lowerMsg.startsWith("/image") ||
-  lowerMsg.startsWith("/imagine") ||
-  /\b(generate|create|make|draw|paint)\b.*\b(image|photo|picture|art|logo)\b/i.test(lowerMsg) ||
-  lowerMsg.includes("គូររូប") ||
-  lowerMsg.includes("បង្កើតរូប") ||
-  lowerMsg.includes("រូបភាព");
+    if (typeof lastMessages === "string") {
+      userMessage = lastMessages;
+    } else if (Array.isArray(lastMessages)) {
+      userMessage = lastMessages
+        .map((i) => (typeof i === "string" ? i : i.text || ""))
+        .join(" ");
+    } else if (typeof lastContents === "string") {
+      userMessage = lastContents;
+    } else {
+      userMessage = String(rawBody.message || rawBody.prompt || rawBody.text || "");
+    }
+
+    const lowerMsg = userMessage.trim().toLowerCase();
+
+    // 2. ពិនិត្យមើលថាតើអ្នកប្រើចង់បង្កើតរូបភាពឬទេ (ខ្មែរ អង់គ្លេស)
+    const isImageRequest =
+      lowerMsg.startsWith("/image") ||
+      lowerMsg.startsWith("/imagine") ||
+      /\b(generate|create|make|making|draw|paint)\b.*\b(image|photo|picture|art|logo)\b/i.test(lowerMsg) ||
+      lowerMsg.includes("គូររូប") ||
+      lowerMsg.includes("បង្កើតរូប") ||
+      lowerMsg.includes("រូបភាព");
 
     if (isImageRequest) {
-      // ទាញយក prompt សម្រាប់គូររូប
-      let prompt = String(userMessage)
-  .replace(/^\/(image|imagine)\s*/i, "")
-  .replace(/\b(generate|create|make|draw|paint)\s+(a|an|me)?\s*(image|photo|picture|art|logo)\s*(of)?\b/gi, "")
-  .replace(/បង្កើតរូបភាព|បង្កើតរូប|គូររូបភាព|គូររូប/g, "")
-  .trim();
+      let prompt = userMessage
+        .replace(/^\/(image|imagine)\s*/i, "")
+        .replace(/\b(generate|create|make|making|draw|paint)\s+(a|an|me)?\s*(image|photo|picture|art|logo)\s*(of)?\b/gi, "")
+        .replace(/បង្កើតរូបភាព|បង្កើតរូប|គូររូបភាព|គូររូប/g, "")
+        .trim();
 
-      if (!prompt) prompt = "A beautiful futuristic fantasy landscape";
+      if (!prompt) {
+        prompt = "A beautiful futuristic fantasy landscape";
+      }
 
-      // ហៅ API បង្កើតរូបភាព (ប្រើ Pollinations AI Flux model ស្អាត និងឥតគិតថ្លៃ)
+      // ហៅ Pollinations AI Flux model (ឥតគិតថ្លៃ)
       const seed = Math.floor(Math.random() * 1000000);
       const imageUrl = `https://image.pollinations.ai/p/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${seed}&nologo=true&enhance=true`;
 
@@ -51,13 +68,13 @@ export default async (req) => {
         JSON.stringify({
           reply: `នេះជារូបភាពដែលបានបង្កើតតាមការចង់បានរបស់អ្នក៖\n\n![${prompt}](${imageUrl})\n\n*(Prompt: "${prompt}")*`,
           generated_image: imageUrl,
-          type: "image"
+          type: "image",
         }),
         { status: 200, headers }
       );
     }
 
-    // --- សម្រាប់សំណួរ Chat ធម្មតា (Gemini) ---
+    // 3. សម្រាប់សំណួរ Chat ធម្មតា (Gemini)
     let geminiBody = rawBody;
 
     if (Array.isArray(rawBody.messages)) {
