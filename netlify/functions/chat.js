@@ -25,24 +25,21 @@ export default async (req) => {
     const lowerMsg = String(userMessage).toLowerCase();
 
     // ពិនិត្យមើលថាតើអ្នកប្រើចង់បង្កើតរូបភាពឬទេ (ភាសាខ្មែរ អង់គ្លេស ចិន)
-    const isImageRequest = 
-      lowerMsg.startsWith("/image") || 
-      lowerMsg.startsWith("/imagine") || 
-      lowerMsg.includes("generate image") || 
-      lowerMsg.includes("generate a picture") || 
-      lowerMsg.includes("create an image") || 
-      lowerMsg.includes("គូររូប") || 
-      lowerMsg.includes("បង្កើតរូប") || 
-      lowerMsg.includes("រូបភាព");
+   const isImageRequest =
+  lowerMsg.startsWith("/image") ||
+  lowerMsg.startsWith("/imagine") ||
+  /\b(generate|create|make|draw|paint)\b.*\b(image|photo|picture|art|logo)\b/i.test(lowerMsg) ||
+  lowerMsg.includes("គូររូប") ||
+  lowerMsg.includes("បង្កើតរូប") ||
+  lowerMsg.includes("រូបភាព");
 
     if (isImageRequest) {
       // ទាញយក prompt សម្រាប់គូររូប
       let prompt = String(userMessage)
-        .replace(/^\/image\s*/i, "")
-        .replace(/^\/imagine\s*/i, "")
-        .replace(/generate image of|generate an image of|generate a picture of|create an image of|draw|paint/gi, "")
-        .replace(/បង្កើតរូបភាព|បង្កើតរូប|គូររូបភាព|គូររូប/g, "")
-        .trim();
+  .replace(/^\/(image|imagine)\s*/i, "")
+  .replace(/\b(generate|create|make|draw|paint)\s+(a|an|me)?\s*(image|photo|picture|art|logo)\s*(of)?\b/gi, "")
+  .replace(/បង្កើតរូបភាព|បង្កើតរូប|គូររូបភាព|គូររូប/g, "")
+  .trim();
 
       if (!prompt) prompt = "A beautiful futuristic fantasy landscape";
 
