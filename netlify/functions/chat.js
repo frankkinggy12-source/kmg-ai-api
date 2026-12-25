@@ -21,6 +21,46 @@ export default async (req) => {
     const apiKey = process.env.GEMINI_API_KEY;
     const rawBody = await req.json();
 
+    const userMessage = rawBody.messages?.[rawBody.messages.length - 1]?.content || "";
+    const lowerMsg = String(userMessage).toLowerCase();
+
+    // ពិនិត្យមើលថាតើអ្នកប្រើចង់បង្កើតរូបភាពឬទេ (ភាសាខ្មែរ អង់គ្លេស ចិន)
+    const isImageRequest = 
+      lowerMsg.startsWith("/image") || 
+      lowerMsg.startsWith("/imagine") || 
+      lowerMsg.includes("generate image") || 
+      lowerMsg.includes("generate a picture") || 
+      lowerMsg.includes("create an image") || 
+      lowerMsg.includes("គូររូប") || 
+      lowerMsg.includes("បង្កើតរូប") || 
+      lowerMsg.includes("រូបភាព");
+
+    if (isImageRequest) {
+      // ទាញយក prompt សម្រាប់គូររូប
+      let prompt = String(userMessage)
+        .replace(/^\/image\s*/i, "")
+        .replace(/^\/imagine\s*/i, "")
+        .replace(/generate image of|generate an image of|generate a picture of|create an image of|draw|paint/gi, "")
+        .replace(/បង្កើតរូបភាព|បង្កើតរូប|គូររូបភាព|គូររូប/g, "")
+        .trim();
+
+      if (!prompt) prompt = "A beautiful futuristic fantasy landscape";
+
+      // ហៅ API បង្កើតរូបភាព (ប្រើ Pollinations AI Flux model ស្អាត និងឥតគិតថ្លៃ)
+      const seed = Math.floor(Math.random() * 1000000);
+      const imageUrl = `https://image.pollinations.ai/p/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${seed}&nologo=true&enhance=true`;
+
+      return new Response(
+        JSON.stringify({
+          reply: `នេះជារូបភាពដែលបានបង្កើតតាមការចង់បានរបស់អ្នក៖\n\n![${prompt}](${imageUrl})\n\n*(Prompt: "${prompt}")*`,
+          generated_image: imageUrl,
+          type: "image"
+        }),
+        { status: 200, headers }
+      );
+    }
+
+    // --- សម្រាប់សំណួរ Chat ធម្មតា (Gemini) ---
     let geminiBody = rawBody;
 
     if (Array.isArray(rawBody.messages)) {
@@ -49,17 +89,12 @@ export default async (req) => {
           else if (msg.text) parts.push({ text: String(msg.text) });
         }
 
-        // គាំទ្រករណី App ផ្ញើរូបភាពតាម field ដាច់ដោយឡែក
         if (msg.image && typeof msg.image === "string") {
           const match = msg.image.match(/^data:(.+);base64,(.+)$/);
           if (match) {
-            parts.push({
-              inlineData: { mimeType: match[1], data: match[2] },
-            });
+            parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
           } else {
-            parts.push({
-              inlineData: { mimeType: "image/jpeg", data: msg.image },
-            });
+            parts.push({ inlineData: { mimeType: "image/jpeg", data: msg.image } });
           }
         }
 
@@ -75,9 +110,7 @@ export default async (req) => {
 
       geminiBody = {
         contents,
-        generationConfig: {
-          maxOutputTokens: 2048,
-        },
+        generationConfig: { maxOutputTokens: 2048 },
       };
     }
 
